@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, useScroll, useTransform, useSpring, useMotionValue } from 'framer-motion';
+import { motion, AnimatePresence, useScroll, useTransform, useSpring } from 'framer-motion';
 
 // Product SVG Components
 const TShirtSVG = ({ color }) => {
@@ -146,6 +146,22 @@ const App = () => {
   
   const { scrollYProgress } = useScroll();
   const heroRef = useRef(null);
+  const notificationTimeoutRef = useRef(null);
+
+  // Header background and blur transforms
+  const bgColor = useTransform(scrollYProgress, [0, 0.1], ['rgba(0,0,0,0)', 'rgba(0,0,0,0.85)']);
+  const blur = useTransform(scrollYProgress, [0, 0.1], [0, 10]);
+  const bgSpring = useSpring(bgColor, { stiffness: 120, damping: 20 });
+  const blurSpring = useSpring(blur, { stiffness: 120, damping: 20 });
+
+  useEffect(() => {
+    return () => {
+      // cleanup any pending timeouts
+      if (notificationTimeoutRef.current) {
+        clearTimeout(notificationTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Add to cart
   const addToCart = (product, size, color) => {
@@ -156,7 +172,7 @@ const App = () => {
       quantity: 1,
       cartId: Date.now()
     };
-    setCart([...cart, cartItem]);
+    setCart(prev => [...prev, cartItem]);
     showNotification(`${product.name} lagt til i handlekurven!`);
   };
 
@@ -183,7 +199,8 @@ const App = () => {
   // Show notification
   const showNotification = (message) => {
     setNotification(message);
-    setTimeout(() => setNotification(null), 3000);
+    if (notificationTimeoutRef.current) clearTimeout(notificationTimeoutRef.current);
+    notificationTimeoutRef.current = setTimeout(() => setNotification(null), 3000);
   };
 
   // Complete order
@@ -220,10 +237,10 @@ const App = () => {
               <motion.div
                 key={i}
                 className="absolute w-2 h-2 bg-white rounded-full opacity-70"
-                initial={{ x: Math.random() * window.innerWidth, y: -20 }}
+                initial={{ x: Math.random() * (typeof window !== 'undefined' ? window.innerWidth : 1000), y: -20 }}
                 animate={{
-                  y: window.innerHeight + 20,
-                  x: Math.random() * window.innerWidth,
+                  y: (typeof window !== 'undefined' ? window.innerHeight : 800) + 20,
+                  x: Math.random() * (typeof window !== 'undefined' ? window.innerWidth : 1000),
                 }}
                 transition={{
                   duration: Math.random() * 5 + 5,
@@ -253,10 +270,9 @@ const App = () => {
       {/* Header */}
       <motion.header
         className="fixed top-0 left-0 right-0 z-40 transition-all duration-300"
-        initial={{ backgroundColor: 'rgba(0,0,0,0)' }}
-        animate={{
-          backgroundColor: scrollYProgress.get() > 0.1 ? 'rgba(0,0,0,0.8)' : 'rgba(0,0,0,0)',
-          backdropFilter: scrollYProgress.get() > 0.1 ? 'blur(10px)' : 'blur(0px)'
+        style={{
+          backgroundColor: bgSpring,
+          backdropFilter: blurSpring.to(b => `blur(${b}px)`)
         }}
       >
         <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
@@ -269,6 +285,8 @@ const App = () => {
             <button
               onClick={() => setShowSnow(!showSnow)}
               className="text-sm hover:text-gray-300 transition-colors"
+              aria-pressed={showSnow}
+              aria-label="Toggle snow effect"
             >
               {showSnow ? '❄️ På' : '❄️ Av'}
             </button>
@@ -278,6 +296,7 @@ const App = () => {
               whileTap={{ scale: 0.95 }}
               onClick={() => setIsCartOpen(true)}
               className="relative"
+              aria-label="Open cart"
             >
               <span className="text-2xl">🛒</span>
               {cart.length > 0 && (
@@ -338,7 +357,7 @@ const App = () => {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 1 }}
-            onClick={() => document.getElementById('products').scrollIntoView({ behavior: 'smooth' })}
+            onClick={() => document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' })}
           >
             Utforsk Kolleksjonen
           </motion.button>
@@ -394,43 +413,47 @@ const App = () => {
 
         {/* Product Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-          {filteredProducts.map((product, index) => (
-            <motion.div
-              key={product.id}
-              initial={{ opacity: 0, y: 50 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: index * 0.1 }}
-              whileHover={{ y: -10 }}
-              className="bg-gray-900 rounded-2xl overflow-hidden cursor-pointer group"
-              onClick={() => setSelectedProduct(product)}
-            >
-              <div className="aspect-square p-8 bg-gradient-to-br from-gray-800 to-gray-900 relative overflow-hidden">
-                <motion.div
-                  whileHover={{ scale: 1.1, rotate: 5 }}
-                  transition={{ duration: 0.3 }}
-                  className="w-full h-full"
-                >
-                  <product.component color={product.colors[0]} />
-                </motion.div>
-              </div>
-              
-              <div className="p-6">
-                <h4 className="text-xl font-bold mb-2">{product.name}</h4>
-                <p className="text-gray-400 text-sm mb-4 line-clamp-2">{product.description}</p>
-                <div className="flex justify-between items-center">
-                  <span className="text-2xl font-bold">{product.price} NOK</span>
-                  <motion.button
-                    whileHover={{ scale: 1.1 }}
-                    whileTap={{ scale: 0.9 }}
-                    className="bg-white text-black px-4 py-2 rounded-lg font-semibold hover:bg-gray-200 transition-colors"
+          {filteredProducts.map((product, index) => {
+            const Component = product.component;
+            return (
+              <motion.div
+                key={product.id}
+                initial={{ opacity: 0, y: 50 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.5, delay: index * 0.1 }}
+                whileHover={{ y: -10 }}
+                className="bg-gray-900 rounded-2xl overflow-hidden cursor-pointer group"
+                onClick={() => setSelectedProduct(product)}
+              >
+                <div className="aspect-square p-8 bg-gradient-to-br from-gray-800 to-gray-900 relative overflow-hidden">
+                  <motion.div
+                    whileHover={{ scale: 1.1, rotate: 5 }}
+                    transition={{ duration: 0.3 }}
+                    className="w-full h-full"
                   >
-                    Se mer
-                  </motion.button>
+                    <Component color={product.colors[0]} />
+                  </motion.div>
                 </div>
-              </div>
-            </motion.div>
-          ))}
+                
+                <div className="p-6">
+                  <h4 className="text-xl font-bold mb-2">{product.name}</h4>
+                  <p className="text-gray-400 text-sm mb-4 line-clamp-2">{product.description}</p>
+                  <div className="flex justify-between items-center">
+                    <span className="text-2xl font-bold">{product.price} NOK</span>
+                    <motion.button
+                      whileHover={{ scale: 1.1 }}
+                      whileTap={{ scale: 0.9 }}
+                      className="bg-white text-black px-4 py-2 rounded-lg font-semibold hover:bg-gray-200 transition-colors"
+                      onClick={(e) => { e.stopPropagation(); setSelectedProduct(product); }}
+                    >
+                      Se mer
+                    </motion.button>
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })}
         </div>
       </section>
 
@@ -457,6 +480,7 @@ const App = () => {
                   <button
                     onClick={() => setSelectedProduct(null)}
                     className="text-3xl hover:text-gray-400 transition-colors"
+                    aria-label="Close product modal"
                   >
                     ×
                   </button>
@@ -464,7 +488,10 @@ const App = () => {
                 
                 <div className="grid md:grid-cols-2 gap-8">
                   <div className="aspect-square bg-gradient-to-br from-gray-800 to-black rounded-xl p-12">
-                    <selectedProduct.component color={selectedProduct.colors[0]} />
+                    {(() => {
+                      const Component = selectedProduct.component;
+                      return <Component color={selectedProduct.colors[0]} />;
+                    })()}
                   </div>
                   
                   <div>
@@ -546,6 +573,7 @@ const App = () => {
                     <button
                       onClick={() => setIsCartOpen(false)}
                       className="text-3xl hover:text-gray-400 transition-colors"
+                      aria-label="Close cart"
                     >
                       ×
                     </button>
@@ -559,45 +587,48 @@ const App = () => {
                   ) : (
                     <>
                       <div className="space-y-4 mb-6">
-                        {cart.map(item => (
-                          <motion.div
-                            key={item.cartId}
-                            layout
-                            className="bg-gray-800 rounded-lg p-4 flex gap-4"
-                          >
-                            <div className="w-20 h-20 bg-gray-700 rounded-lg p-2">
-                              <item.component color={item.selectedColor} />
-                            </div>
-                            
-                            <div className="flex-1">
-                              <h4 className="font-semibold">{item.name}</h4>
-                              <p className="text-sm text-gray-400">{item.selectedSize} • {item.selectedColor}</p>
-                              <p className="font-bold mt-1">{item.price} NOK</p>
-                              
-                              <div className="flex items-center gap-2 mt-2">
-                                <button
-                                  onClick={() => updateQuantity(item.cartId, -1)}
-                                  className="w-6 h-6 bg-gray-700 rounded flex items-center justify-center hover:bg-gray-600"
-                                >
-                                  -
-                                </button>
-                                <span className="w-8 text-center">{item.quantity}</span>
-                                <button
-                                  onClick={() => updateQuantity(item.cartId, 1)}
-                                  className="w-6 h-6 bg-gray-700 rounded flex items-center justify-center hover:bg-gray-600"
-                                >
-                                  +
-                                </button>
-                                <button
-                                  onClick={() => removeFromCart(item.cartId)}
-                                  className="ml-auto text-red-500 hover:text-red-400"
-                                >
-                                  Fjern
-                                </button>
+                        {cart.map(item => {
+                          const Component = item.component;
+                          return (
+                            <motion.div
+                              key={item.cartId}
+                              layout
+                              className="bg-gray-800 rounded-lg p-4 flex gap-4"
+                            >
+                              <div className="w-20 h-20 bg-gray-700 rounded-lg p-2">
+                                <Component color={item.selectedColor} />
                               </div>
-                            </div>
-                          </motion.div>
-                        ))}
+                              
+                              <div className="flex-1">
+                                <h4 className="font-semibold">{item.name}</h4>
+                                <p className="text-sm text-gray-400">{item.selectedSize} • {item.selectedColor}</p>
+                                <p className="font-bold mt-1">{item.price} NOK</p>
+                                
+                                <div className="flex items-center gap-2 mt-2">
+                                  <button
+                                    onClick={() => updateQuantity(item.cartId, -1)}
+                                    className="w-6 h-6 bg-gray-700 rounded flex items-center justify-center hover:bg-gray-600"
+                                  >
+                                    -
+                                  </button>
+                                  <span className="w-8 text-center">{item.quantity}</span>
+                                  <button
+                                    onClick={() => updateQuantity(item.cartId, 1)}
+                                    className="w-6 h-6 bg-gray-700 rounded flex items-center justify-center hover:bg-gray-600"
+                                  >
+                                    +
+                                  </button>
+                                  <button
+                                    onClick={() => removeFromCart(item.cartId)}
+                                    className="ml-auto text-red-500 hover:text-red-400"
+                                  >
+                                    Fjern
+                                  </button>
+                                </div>
+                              </div>
+                            </motion.div>
+                          );
+                        })}
                       </div>
                       
                       {subtotal < 1400 && (
